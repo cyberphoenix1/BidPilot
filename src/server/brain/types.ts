@@ -1,10 +1,11 @@
 import type { AgentDecision, NegotiationContext } from '@/domain/agentDecision'
-import type { Task, Negotiation, ReputationSummary } from '@/domain/types'
+import type { Task, Negotiation } from '@/domain/types'
+import type { ReputationView } from '@/domain/reputation'
 
 export interface BrainInput {
   task: Task                       // includes private fields: server-side only
   negotiation: Negotiation
-  reputation: ReputationSummary
+  reputation: ReputationView
   marketBenchmark: number          // cents
   ctx: NegotiationContext
 }
