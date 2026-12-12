@@ -1,0 +1,250 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────── Users ─────────
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  role         String            // 'client' | 'freelancer' | 'reviewer'
+  passwordHash String?           // null for seeded demo accounts
+  createdAt    DateTime @default(now())
+
+  freelancer FreelancerProfile?
+  tasks      Task[]
+  ledger     LedgerEntry[]
+}
+
+// ───────── Freelancer intelligence ─────────
+model FreelancerProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id])
+  headline    String
+  avatarColor String
+  skills      String[]
+
+  // Simulator-only knobs: used when a bot plays this freelancer. Null for real people.
+  isSimulated  Boolean @default(false)
+  stubbornness Float?
+  floorRatio   Float?
+
+  reputations  CategoryReputation[]
+  history      HistoricalJob[]
+  negotiations Negotiation[]
+  contracts    Contract[]
+}
+
+// Scores are per category. completedJobs drives the confidence level.
+model CategoryReputation {
+  id                   String            @id @default(cuid())
+  freelancerId         String
+  freelancer           FreelancerProfile @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+  category             String
+  quality              Int
+  reliability          Int
+  priceCompetitiveness Int
+  completedJobs        Int
+  avgAcceptedPrice     Int               // cents
+  avgFirstQuote        Int               // cents
+  updatedAt            DateTime          @updatedAt
+
+  @@unique([freelancerId, category])
+}
+
+model HistoricalJob {
+  id              String            @id @default(cuid())
+  freelancerId    String
+  freelancer      FreelancerProfile @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+  title           String
+  category        String
+  quotedPrice     Int
+  finalPrice      Int
+  marketBenchmark Int
+  outcome         String            // 'accepted' | 'revision' | 'disputed-upheld' | 'disputed-rejected'
+  onTime          Boolean
+  clientRating    Float
+  completedAt     DateTime
+
+  @@index([freelancerId, completedAt])
+}
+
+// ───────── Tasks & contracts ─────────
+model Task {
+  id            String   @id @default(cuid())
+  clientId      String
+  client        User     @relation(fields: [clientId], references: [id])
+  title         String
+  description   String
+  category      String
+  skills        String[]
+  maxBudget     Int      // cents. PRIVATE: never selected in freelancer queries
+  openingOffer  Int      // cents. public
+  commissionBps Int      // 2000 = 20% of savings
+  milestones    Json
+  policy        Json     // ContractualPolicy (draft; frozen copy lives on Contract)
+  privateEval   Json     // PrivateEvalConfig: never shown to freelancers
+  createdAt     DateTime @default(now())
+  hiddenAt      DateTime?  // soft delete: set when the client deletes a cancelled task
+
+  contract     Contract?
+  negotiations Negotiation[]
+  agentLogs    AgentLog[]
+}
+
+model Contract {
+  id             String             @id @default(cuid())
+  taskId         String             @unique
+  task           Task               @relation(fields: [taskId], references: [id])
+  freelancerId   String?
+  freelancer     FreelancerProfile? @relation(fields: [freelancerId], references: [id])
+  state          String             @default("draft")
+  agreedPrice    Int?
+  lockedPolicy   Json?              // frozen copy at acceptance; the evaluator reads ONLY this
+  policyHash     String?
+  policyLockedAt DateTime?
+  revisionsUsed  Int                @default(0)
+  reviewDeadline DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  submissions Submission[]
+  evaluations EvaluationReport[]
+  dispute     Dispute?
+  ledger      LedgerEntry[]
+}
+
+// ───────── Negotiation ─────────
+model Negotiation {
+  id                String            @id @default(cuid())
+  taskId            String
+  task              Task              @relation(fields: [taskId], references: [id])
+  freelancerId      String
+  freelancer        FreelancerProfile @relation(fields: [freelancerId], references: [id])
+  status            String            @default("open")
+  agentCeiling      Int               // cents. PRIVATE
+  round             Int               @default(0)
+  currentOfferBy    String?
+  currentOfferPrice Int?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  messages NegotiationMessage[]
+
+  @@unique([taskId, freelancerId])
+}
+
+model NegotiationMessage {
+  id            String      @id @default(cuid())
+  negotiationId String
+  negotiation   Negotiation @relation(fields: [negotiationId], references: [id], onDelete: Cascade)
+  sender        String      // 'agent' | 'freelancer' | 'system'
+  kind          String
+  text          String
+  price         Int?
+  createdAt     DateTime    @default(now())
+
+  @@index([negotiationId, createdAt])
+}
+
+// ───────── Delivery & evaluation ─────────
+model Submission {
+  id          String   @id @default(cuid())
+  contractId  String
+  contract    Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  note        String
+  url         String
+  revision    Int      @default(0)
+  submittedAt DateTime @default(now())
+
+  evaluations EvaluationReport[]
+}
+
+model EvaluationReport {
+  id             String     @id @default(cuid())
+  contractId     String
+  contract       Contract   @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  submissionId   String
+  submission     Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  policyHash     String     // must equal Contract.policyHash
+  summary        String
+  recommendation String     // 'approve' | 'revise' | 'review'
+  results        Json       // RequirementResult[]
+  generatedAt    DateTime   @default(now())
+}
+
+// ───────── Disputes ─────────
+model Dispute {
+  id                 String   @id @default(cuid())
+  contractId         String   @unique
+  contract           Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  reason             String
+  status             String   @default("open")  // 'open' | 'decided'
+  classification     String?  // 'contractual-failure' | 'change-request' | 'unsubstantiated-rejection'
+  ruling             String?  // 'release-to-freelancer' | 'refund-client' | 'partial-split'
+  freelancerShareBps Int?     // 0-10000
+  reasoning          String?
+  decidedById        String?
+  decidedAt          DateTime?
+  createdAt          DateTime @default(now())
+
+  evidence DisputeEvidence[]
+}
+
+model DisputeEvidence {
+  id            String   @id @default(cuid())
+  disputeId     String
+  dispute       Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  by            String   // 'client' | 'freelancer'
+  text          String
+  requirementId String?
+  createdAt     DateTime @default(now())
+}
+
+// ───────── Money: append-only, balances are derived ─────────
+model LedgerEntry {
+  id         String    @id @default(cuid())
+  clientId   String
+  client     User      @relation(fields: [clientId], references: [id])
+  contractId String?
+  contract   Contract? @relation(fields: [contractId], references: [id])
+  kind       String    // deposit | reserve | unreserve | release-freelancer | release-agent | refund-client | blocked
+  amount     Int       // cents, always positive
+  note       String
+  provider   String    @default("ledger")  // 'ledger' | 'onchain'
+  txHash     String?
+  createdAt  DateTime  @default(now())
+
+  @@index([clientId, createdAt])
+}
+
+// ───────── Agent transparency ─────────
+model AgentLog {
+  id             String   @id @default(cuid())
+  taskId         String
+  task           Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  type           String
+  text           String   // human-readable reasoning shown in the feed
+  brain          String   @default("rules")  // which brain made this call: 'llm' | 'rules'
+  guardRejection String?  // set when the guard blocked an LLM proposal
+  createdAt      DateTime @default(now())
+
+  @@index([taskId, createdAt])
+}
+
+// ───────── LLM quota tracking (for LLM_DAILY_CALL_CAP) ─────────
+model LlmUsage {
+  day              String // 'YYYY-MM-DD' (UTC)
+  provider         String
+  calls            Int    @default(0)
+  promptTokens     Int    @default(0)
+  completionTokens Int    @default(0)
+
+  @@id([day, provider])
+}
