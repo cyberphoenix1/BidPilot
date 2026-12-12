@@ -17,7 +17,8 @@ export default async function ClientHome() {
     }),
   ])
   const total = (k: string) => ledger.find((l) => l.kind === k)?._sum.amount ?? 0
-  const held = total('deposit') - total('refund-client')
+  const held =
+    total('deposit') - total('release-freelancer') - total('release-agent') - total('refund-client')
 
   return (
     <div className="space-y-6">

@@ -1,20 +1,18 @@
 import 'server-only'
 import { db } from '@/server/db'
+import { summarizeLedger } from '@/domain/escrow'
+import type { LedgerKind } from '@/domain/types'
 
-interface LedgerRow { kind: string; amount: number }
-
-/** Temporary escrow summary. Step 4 replaces this with the tested escrow module. */
-function summarizeEscrow(entries: LedgerRow[]) {
-  const sum = (kind: string) =>
-    entries.filter((e) => e.kind === kind).reduce((s, e) => s + e.amount, 0)
-
-  const deposited = sum('deposit')
-  const refunded = sum('refund-client')
-  const reserved = sum('reserve') - sum('unreserve')
-  const paidToFreelancer = sum('release-freelancer')
-  const paidToAgent = sum('release-agent')
-  const refundable = deposited - refunded - reserved - paidToFreelancer - paidToAgent
-  return { deposited, refunded, reserved, paidToFreelancer, paidToAgent, refundable }
+function toEscrowView(entries: { kind: string; amount: number }[]) {
+  const s = summarizeLedger(entries.map((e) => ({ kind: e.kind as LedgerKind, amount: e.amount })))
+  return {
+    deposited: s.deposited,
+    reserved: s.reserved,
+    refundable: s.free,
+    paidToFreelancer: s.paidToFreelancer,
+    paidToAgent: s.paidToAgent,
+    refunded: s.refunded,
+  }
 }
 
 export async function getClientTask(id: string, clientId: string) {
@@ -53,6 +51,6 @@ export async function getClientTask(id: string, clientId: string) {
   return {
     ...task,
     contract: { state: task.contract.state, freelancerId: task.contract.freelancerId },
-    escrow: summarizeEscrow(task.contract.ledger),
+    escrow: toEscrowView(task.contract.ledger),
   }
 }

@@ -6,6 +6,10 @@ import { db } from '@/server/db'
 import { TaskInputSchema, CATEGORY_LABELS } from '@/domain/taskInput'
 import { resolveOpeningOffer, CATEGORY_BENCHMARK, DEFAULT_COMMISSION_BPS } from '@/domain/pricing'
 import { formatUSD, toCents } from '@/domain/money'
+import { planDeposit, planRefundAll } from '@/domain/escrow'
+import { InvalidTransition } from '@/domain/stateMachine'
+import { runEvent, ConcurrencyError, TX_OPTIONS } from '@/server/contracts'
+import { ledgerEscrow } from '@/server/escrow/ledger'
 import type { ContractualPolicy, Milestone, PrivateEvalConfig } from '@/domain/types'
 
 const DEFAULT_EVALUATOR_PROMPT =
@@ -24,8 +28,8 @@ export async function createTaskAction(input: unknown): Promise<{ error: string 
     v.category,
     maxBudget,
     v.openingOfferUsd !== undefined ? toCents(v.openingOfferUsd) : undefined,
-    )
-    const openingOffer = opening.offer  
+  )
+  const openingOffer = opening.offer
 
   const requirements = v.requirements.map((r, i) => ({ id: `r${i + 1}`, ...r }))
   const policy: ContractualPolicy = {
@@ -61,17 +65,20 @@ export async function createTaskAction(input: unknown): Promise<{ error: string 
         privateEval: privateEval as never,
       },
     })
-    const contract = await tx.contract.create({ data: { taskId: task.id, state: 'published' } })
-    await tx.ledgerEntry.create({
-      data: {
-        clientId: user.id,
-        contractId: contract.id,
-        kind: 'deposit',
-        amount: maxBudget,
-        note: 'Escrow deposit: maximum authorized budget (simulated)',
-        provider: 'ledger',
-      },
+    const contract = await tx.contract.create({ data: { taskId: task.id, state: 'draft' } })
+
+    // draft -> funded: the deposit and the state change happen together or not at all.
+    await runEvent(tx, contract.id, 'FUND', {
+      effect: (t, c) =>
+        ledgerEscrow.append(
+          t,
+          { clientId: user.id, contractId: c.id },
+          planDeposit(maxBudget, 'Escrow deposit: maximum authorized budget (simulated)'),
+        ),
     })
+    // funded -> published
+    await runEvent(tx, contract.id, 'PUBLISH')
+
     await tx.agentLog.createMany({
       data: [
         {
@@ -81,24 +88,24 @@ export async function createTaskAction(input: unknown): Promise<{ error: string 
         {
           taskId: task.id, type: 'offer', brain: 'rules',
           text:
-            opening.source === 'client' 
-                ? `Published the task with a starting price of ${formatUSD(openingOffer)}, as requested by the client (my own recommendation was ${formatUSD(opening.recommended)}), together with the full deliverables and acceptance terms.`
-                : `Published the task with an opening offer of ${formatUSD(openingOffer)}, set below the market benchmark to leave room to negotiate, together with the full deliverables and acceptance terms.`,
+            opening.source === 'client'
+              ? `Published the task with a starting price of ${formatUSD(openingOffer)}, as requested by the client (my own recommendation was ${formatUSD(opening.recommended)}), together with the full deliverables and acceptance terms.`
+              : `Published the task with an opening offer of ${formatUSD(openingOffer)}, set below the market benchmark to leave room to negotiate, together with the full deliverables and acceptance terms.`,
         },
       ],
     })
     return task.id
-  })
+  }, TX_OPTIONS)
 
   redirect(`/client/tasks/${taskId}`)
 }
 
-/** "Remove task": cancels an unassigned task and refunds the deposit. History is kept. */
+/** "Remove task" = cancel: allowed only before any agreement; refunds the deposit. History is kept. */
 export async function deleteTaskAction(taskId: string): Promise<{ error: string } | undefined> {
   const user = await requireRole('client')
 
   const task = await db.task.findFirst({
-    where: { id: taskId, clientId: user.id }, // ownership check
+    where: { id: taskId, clientId: user.id, hiddenAt: null }, // ownership check
     select: { id: true, contract: { select: { id: true } } },
   })
   if (!task?.contract) return { error: 'Task not found.' }
@@ -106,44 +113,29 @@ export async function deleteTaskAction(taskId: string): Promise<{ error: string 
 
   try {
     await db.$transaction(async (tx) => {
-      // Atomic gate: succeeds only if no freelancer is assigned and the task is still open.
-      const gate = await tx.contract.updateMany({
-        where: { id: contractId, freelancerId: null, state: { in: ['published', 'negotiating'] } },
-        data: { state: 'cancelled' },
+      await runEvent(tx, contractId, 'CANCEL', {
+        effect: async (t, c) => {
+          const summary = await ledgerEscrow.summary(t, c.id)
+          await ledgerEscrow.append(
+            t,
+            { clientId: user.id, contractId: c.id },
+            planRefundAll(summary, 'Task cancelled by client: full deposit refunded (simulated)'),
+          )
+          await t.negotiation.updateMany({
+            where: { taskId: c.task.id, status: 'open' },
+            data: { status: 'expired' },
+          })
+          await t.agentLog.create({
+            data: {
+              taskId: c.task.id, type: 'monitoring', brain: 'rules',
+              text: 'Task cancelled by the client before any freelancer was engaged. Deposit refunded and open negotiations closed.',
+            },
+          })
+        },
       })
-      if (gate.count !== 1) throw new Error('NOT_REMOVABLE')
-
-      await tx.negotiation.updateMany({
-        where: { taskId, status: 'open' },
-        data: { status: 'expired' },
-      })
-
-      const sums = await tx.ledgerEntry.groupBy({
-        by: ['kind'],
-        where: { contractId },
-        _sum: { amount: true },
-      })
-      const total = (k: string) => sums.find((s) => s.kind === k)?._sum.amount ?? 0
-      const refundable = total('deposit') - total('refund-client')
-      if (refundable > 0) {
-        await tx.ledgerEntry.create({
-          data: {
-            clientId: user.id,
-            contractId,
-            kind: 'refund-client',
-            amount: refundable,
-            note: 'Task removed by client: full deposit refunded (simulated)',
-            provider: 'ledger',
-          },
-        })
-      }
-
-      await tx.agentLog.create({
-        data: { taskId, type: 'monitoring', brain: 'rules', text: 'Task removed by the client before any freelancer was engaged. Deposit refunded and open negotiations closed.' },
-      })
-    })
+    }, TX_OPTIONS)
   } catch (e) {
-    if (e instanceof Error && e.message === 'NOT_REMOVABLE') {
+    if (e instanceof InvalidTransition || e instanceof ConcurrencyError) {
       return { error: 'This task already has a freelancer or is no longer open, so it cannot be removed.' }
     }
     throw e
@@ -156,7 +148,6 @@ export async function deleteTaskAction(taskId: string): Promise<{ error: string 
 export async function deleteCancelledTaskAction(taskId: string): Promise<{ error: string } | undefined> {
   const user = await requireRole('client')
 
-  // One conditional update is the gate: owner only, cancelled only, not already hidden.
   const res = await db.task.updateMany({
     where: { id: taskId, clientId: user.id, hiddenAt: null, contract: { state: 'cancelled' } },
     data: { hiddenAt: new Date() },
