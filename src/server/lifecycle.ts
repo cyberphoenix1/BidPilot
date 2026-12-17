@@ -1,12 +1,20 @@
 import 'server-only'
 import { db } from '@/server/db'
+import { isDemoMode } from '@/server/env'
 import { runEvent, TX_OPTIONS, type LoadedContract } from '@/server/contracts'
 import { ledgerEscrow, type Tx } from '@/server/escrow/ledger'
 import { authorizeSpend } from '@/server/governed'
 import { planReserve, planSettlement, planPartialRelease, planRefundAll } from '@/domain/escrow'
 import { hashPolicy } from '@/domain/hash'
+import { nextState } from '@/domain/stateMachine'
+import { buildReport, EvaluationError, type Finding } from '@/domain/evaluation'
+import { simulatedFindings } from '@/domain/simulatedEvaluator'
+import { SubmissionInputSchema } from '@/domain/submission'
+import {
+  RaiseDisputeSchema, DisputeError, assertCitedInPolicy, validateDecision, type DecisionInput,
+} from '@/domain/dispute'
 import { formatUSD } from '@/domain/money'
-import type { ContractualPolicy } from '@/domain/types'
+import type { ContractualPolicy, ContractState } from '@/domain/types'
 
 const log = (tx: Tx, taskId: string, type: string, text: string) =>
   tx.agentLog.create({ data: { taskId, type, text, brain: 'rules' } })
@@ -23,6 +31,8 @@ async function settle(tx: Tx, c: LoadedContract) {
     `Settled successfully. Freelancer ${formatUSD(s.freelancerPayment)}, agent commission ${formatUSD(s.agentCommission)} (${c.task.commissionBps / 100}% of ${formatUSD(s.savings)} savings), returned to client ${formatUSD(s.clientRefund)}. Simulated funds.`,
   )
 }
+
+// ───────── Agreement ─────────
 
 export async function agreeContract(contractId: string, freelancerId: string, price: number) {
   const c = await db.contract.findUnique({
@@ -63,35 +73,89 @@ export async function agreeContract(contractId: string, freelancerId: string, pr
   }, TX_OPTIONS)
 }
 
+// ───────── Delivery ─────────
+
 export const startWork = (id: string) =>
   db.$transaction((tx) => runEvent(tx, id, 'START_WORK'), TX_OPTIONS)
 
-export const submitWork = (id: string) =>
-  db.$transaction(async (tx) => {
-    const cur = await tx.contract.findUnique({ where: { id }, select: { revisionsUsed: true } })
-    await runEvent(tx, id, 'SUBMIT', {
+/** `input` is validated here. Throws a ZodError for a bad link or note. */
+export async function submitWork(contractId: string, input: unknown) {
+  const v = SubmissionInputSchema.parse(input)
+  const cur = await db.contract.findUnique({ where: { id: contractId }, select: { revisionsUsed: true } })
+  const revision = cur?.revisionsUsed ?? 0
+
+  await db.$transaction(
+    (tx) =>
+      runEvent(tx, contractId, 'SUBMIT', {
+        effect: async (t, k) => {
+          await t.submission.create({ data: { contractId, note: v.note, url: v.url, revision } })
+          await log(t, k.task.id, 'monitoring', `Deliverable submitted by the freelancer (revision ${revision}).`)
+        },
+      }),
+    TX_OPTIONS,
+  )
+}
+
+// ───────── Evaluation ─────────
+
+/**
+ * Builds and stores the evidence-based report, then opens the client's review window.
+ * Pass `manualFindings` for a human-entered evaluation. Without them, the simulated
+ * evaluator runs, and only in demo mode.
+ */
+export async function evaluateSubmission(contractId: string, opts: { manualFindings?: Finding[] } = {}) {
+  const c = await db.contract.findUnique({
+    where: { id: contractId },
+    select: {
+      state: true,
+      lockedPolicy: true,
+      policyHash: true,
+      submissions: { orderBy: { submittedAt: 'desc' }, take: 1, select: { id: true, url: true, note: true, revision: true } },
+    },
+  })
+  if (!c) throw new Error('Contract not found')
+
+  nextState(c.state as ContractState, 'BEGIN_EVALUATION') // fail early with a clear error
+
+  const policy = c.lockedPolicy as unknown as ContractualPolicy | null
+  if (!policy || !c.policyHash) throw new EvaluationError('POLICY_TAMPERED', 'This contract has no locked agreement to evaluate against.')
+  const sub = c.submissions[0]
+  if (!sub) throw new EvaluationError('INCOMPLETE', 'There is no submission to evaluate.')
+
+  const source = opts.manualFindings ? 'manual' : 'simulated'
+  if (source === 'simulated' && !isDemoMode) {
+    throw new EvaluationError('INCOMPLETE', 'Automated evaluation is not available outside demo mode. An evaluator must enter the findings.')
+  }
+  const findings = opts.manualFindings ?? simulatedFindings(policy, sub)
+
+  // Throws if the policy was altered, a requirement was added, or evidence is missing.
+  const draft = buildReport({ policy, lockedHash: c.policyHash, findings, source })
+  const reviewHours = policy.reviewWindowHours
+
+  await db.$transaction(async (tx) => {
+    await runEvent(tx, contractId, 'BEGIN_EVALUATION')
+    await tx.evaluationReport.create({
+      data: {
+        contractId,
+        submissionId: sub.id,
+        policyHash: draft.policyHash,
+        summary: draft.summary,
+        recommendation: draft.recommendation,
+        results: draft.results as never,
+      },
+    })
+    await runEvent(tx, contractId, 'EVALUATION_COMPLETE', {
+      data: { reviewDeadline: new Date(Date.now() + reviewHours * 3_600_000) },
       effect: async (t, k) => {
-        await t.submission.create({
-          data: { contractId: id, note: 'Sandbox submission', url: 'https://example.com/preview', revision: cur?.revisionsUsed ?? 0 },
-        })
-        await log(t, k.task.id, 'monitoring', 'Deliverable submitted by the freelancer.')
+        await log(t, k.task.id, 'evaluation', `${draft.summary} The client's ${reviewHours}-hour review window is now open.`)
       },
     })
   }, TX_OPTIONS)
 
-/** Placeholder evaluation: opens the client's review window. The real evaluator is Step 7. */
-export const evaluate = (id: string) =>
-  db.$transaction(async (tx) => {
-    const c = await tx.contract.findUnique({ where: { id }, select: { lockedPolicy: true } })
-    const hours = (c?.lockedPolicy as unknown as ContractualPolicy | null)?.reviewWindowHours ?? 48
-    await runEvent(tx, id, 'BEGIN_EVALUATION')
-    await runEvent(tx, id, 'EVALUATION_COMPLETE', {
-      data: { reviewDeadline: new Date(Date.now() + hours * 3_600_000) },
-      effect: async (t, k) => {
-        await log(t, k.task.id, 'evaluation', `Evaluation complete (placeholder). The ${hours}-hour client review window is now open.`)
-      },
-    })
-  }, TX_OPTIONS)
+  return draft
+}
+
+// ───────── Client review ─────────
 
 export const approve = (id: string) =>
   db.$transaction((tx) => runEvent(tx, id, 'APPROVE', { effect: (t, k) => settle(t, k) }), TX_OPTIONS)
@@ -122,44 +186,93 @@ export const abandon = (id: string) =>
     TX_OPTIONS,
   )
 
-export const raiseDispute = (id: string, reason: string) =>
-  db.$transaction(
+// ───────── Disputes ─────────
+
+/** `input` is validated here. Throws a ZodError, or a DisputeError for an unknown requirement. */
+export async function raiseDispute(contractId: string, input: unknown) {
+  const v = RaiseDisputeSchema.parse(input)
+
+  const c = await db.contract.findUnique({ where: { id: contractId }, select: { lockedPolicy: true } })
+  const policy = c?.lockedPolicy as unknown as ContractualPolicy | null
+  if (!policy) throw new DisputeError('There is no locked agreement to dispute.')
+  assertCitedInPolicy(v.citedRequirementIds, policy)
+
+  const evidence = [
+    { by: 'client', text: v.reason },
+    ...v.citedRequirementIds.map((rid) => ({ by: 'client', requirementId: rid, text: `Client says requirement ${rid} was not met.` })),
+    ...(v.wantsSomethingNew ? [{ by: 'client', text: 'Client states this is a request for something that is not in the agreed terms.' }] : []),
+  ]
+
+  await db.$transaction(
     (tx) =>
-      runEvent(tx, id, 'RAISE_DISPUTE', {
+      runEvent(tx, contractId, 'RAISE_DISPUTE', {
         effect: async (t, k) => {
-          await t.dispute.create({
-            data: { contractId: id, reason, status: 'open', evidence: { create: { by: 'client', text: reason } } },
-          })
-          await log(t, k.task.id, 'monitoring', 'Client raised a dispute. Payment stays locked until a reviewer decides.')
+          await t.dispute.create({ data: { contractId, reason: v.reason, status: 'open', evidence: { create: evidence } } })
+          await log(t, k.task.id, 'monitoring', 'Client raised a dispute. Payment stays locked until an independent reviewer decides.')
         },
       }),
     TX_OPTIONS,
   )
+}
 
-export type Ruling = 'release' | 'split' | 'refund'
+/** Either party can add evidence while the dispute is open. Role checks belong in the action layer. */
+export async function addDisputeEvidence(
+  contractId: string,
+  by: 'client' | 'freelancer',
+  text: string,
+  requirementId?: string,
+) {
+  const t = text.trim()
+  if (t.length < 1 || t.length > 2000) throw new DisputeError('Evidence must be between 1 and 2000 characters.')
 
-export const resolveDispute = (id: string, ruling: Ruling, shareBps = 5000) =>
-  db.$transaction(
+  const dispute = await db.dispute.findFirst({
+    where: { contractId, status: 'open' },
+    select: { id: true, contract: { select: { lockedPolicy: true } } },
+  })
+  if (!dispute) throw new DisputeError('There is no open dispute for this contract.')
+  if (requirementId) {
+    assertCitedInPolicy([requirementId], dispute.contract.lockedPolicy as unknown as ContractualPolicy)
+  }
+  await db.disputeEvidence.create({ data: { disputeId: dispute.id, by, text: t, requirementId } })
+}
+
+const EVENT = { release: 'RESOLVE_RELEASE', split: 'RESOLVE_SPLIT', refund: 'RESOLVE_REFUND' } as const
+const RULING_NAME = { release: 'release-to-freelancer', split: 'partial-split', refund: 'refund-client' } as const
+
+/** Only an independent reviewer may call this (enforced in the action layer). */
+export async function resolveDispute(contractId: string, decision: DecisionInput & { reviewerId: string }) {
+  const c = await db.contract.findUnique({ where: { id: contractId }, select: { lockedPolicy: true } })
+  const policy = c?.lockedPolicy as unknown as ContractualPolicy | null
+  if (!policy) throw new DisputeError('There is no locked agreement for this dispute.')
+
+  const problems = validateDecision(decision, policy)
+  if (problems.length > 0) throw new DisputeError(problems.join(' '))
+
+  await db.$transaction(
     (tx) =>
-      runEvent(tx, id, ruling === 'release' ? 'RESOLVE_RELEASE' : ruling === 'split' ? 'RESOLVE_SPLIT' : 'RESOLVE_REFUND', {
+      runEvent(tx, contractId, EVENT[decision.ruling], {
         effect: async (t, k) => {
           const summary = await ledgerEscrow.summary(t, k.id)
-          if (ruling === 'release') {
-            await settle(t, k) // the work was acceptable, so this is a successful settlement
-          } else if (ruling === 'split') {
-            await ledgerEscrow.append(t, scope(k), planPartialRelease(summary, shareBps))
-            await log(t, k.task.id, 'settlement', `Dispute resolved with a split: freelancer receives ${shareBps / 100}% of the reserved amount. No commission on a partial outcome.`)
+
+          if (decision.ruling === 'release') {
+            await settle(t, k) // the agreement was met: a successful settlement
+          } else if (decision.ruling === 'split') {
+            await ledgerEscrow.append(t, scope(k), planPartialRelease(summary, decision.shareBps!))
+            await log(t, k.task.id, 'settlement', `Dispute resolved with a split: the freelancer receives ${(decision.shareBps! / 100).toFixed(2)}% of the reserved amount. No commission on a partial outcome.`)
           } else {
-            await ledgerEscrow.append(t, scope(k), planRefundAll(summary, 'Dispute resolved in the client\'s favour: full refund (simulated)'))
+            await ledgerEscrow.append(t, scope(k), planRefundAll(summary, "Dispute resolved in the client's favour: full refund (simulated)"))
             await log(t, k.task.id, 'settlement', 'Dispute resolved with a full refund. No commission on rejected work.')
           }
+
           await t.dispute.update({
-            where: { contractId: id },
+            where: { contractId },
             data: {
               status: 'decided',
-              ruling: ruling === 'release' ? 'release-to-freelancer' : ruling === 'split' ? 'partial-split' : 'refund-client',
-              freelancerShareBps: ruling === 'release' ? 10000 : ruling === 'split' ? shareBps : 0,
-              reasoning: 'Sandbox ruling',
+              classification: decision.classification,
+              ruling: RULING_NAME[decision.ruling],
+              freelancerShareBps: decision.ruling === 'release' ? 10000 : decision.ruling === 'split' ? decision.shareBps! : 0,
+              reasoning: decision.reasoning.trim(),
+              decidedById: decision.reviewerId,
               decidedAt: new Date(),
             },
           })
@@ -167,3 +280,4 @@ export const resolveDispute = (id: string, ruling: Ruling, shareBps = 5000) =>
       }),
     TX_OPTIONS,
   )
+}

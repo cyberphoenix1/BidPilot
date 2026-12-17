@@ -1,4 +1,4 @@
-import { planPricing, decideTurn } from '@/domain/negotiation'
+import { planPricing, decideTurn } from '../../domain/negotiation'
 import type { NegotiationBrain, BrainInput } from './types'
 
 export const rulesBrain: NegotiationBrain = {

@@ -12,3 +12,8 @@ export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex'
 
 /** Real SHA-256 over the canonical policy. Not a blockchain hash, just a tamper check. */
 export const hashPolicy = (policy: unknown) => sha256(canonicalize(policy))
+
+/** True only if the policy still hashes to the value locked at acceptance. */
+export function verifyPolicyLock(policy: unknown, lockedHash: string | null | undefined): boolean {
+  return !!lockedHash && hashPolicy(policy) === lockedHash
+}
