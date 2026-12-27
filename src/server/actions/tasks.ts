@@ -11,12 +11,15 @@ import { InvalidTransition } from '@/domain/stateMachine'
 import { runEvent, ConcurrencyError, TX_OPTIONS } from '@/server/contracts'
 import { ledgerEscrow } from '@/server/escrow/ledger'
 import type { ContractualPolicy, Milestone, PrivateEvalConfig } from '@/domain/types'
+import { rateLimit, limitMessage } from '@/server/rateLimit'
 
 const DEFAULT_EVALUATOR_PROMPT =
   'Verify each requirement against the submission using the supplied checks. Report evidence for every item. Do not introduce requirements that are not in the locked policy.'
 
 export async function createTaskAction(input: unknown): Promise<{ error: string } | undefined> {
   const user = await requireRole('client')
+  const rl = await rateLimit('task-create', user.id, 20, 3600)
+  if (!rl.ok) return { error: limitMessage(rl) }
 
   // Never trust the browser: validate again on the server.
   const parsed = TaskInputSchema.safeParse(input)

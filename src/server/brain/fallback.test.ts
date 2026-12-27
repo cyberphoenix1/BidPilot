@@ -53,4 +53,15 @@ describe('decideWithFallback', () => {
     expect(r.brain).toBe('rules')
     expect(r.fallbackReason).toBeUndefined()
   })
+
+  it('stops an LLM that ends the negotiation in round one when the agent can still counter', async () => {
+    const r = await decideWithFallback(
+      fake({ action: 'walk_away', message: 'No thanks.', reasoning: 'Too high.' }),
+      rulesBrain,
+      makeInput({ ask: 19000 }),
+    )
+    expect(r.brain).toBe('rules')
+    expect(r.guardRejection).toMatch(/first round/)
+    expect(r.decision.action).toBe('counter')
+  })  
 })

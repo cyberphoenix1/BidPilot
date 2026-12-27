@@ -72,16 +72,53 @@ describe('accepting', () => {
 })
 
 describe('walking away', () => {
-  it('asks a strong-record freelancer to justify an unreasonable price, then walks', () => {
+  it('asks a strong-record freelancer to justify an unreasonable price, then walks if they do not move', () => {
     expect(turn(PRIYA(), { lastFreelancerPrice: 28000 }).action).toBe('ask_justification')
-    expect(turn(PRIYA(), { round: 2, lastFreelancerPrice: 28000 }, true).action).toBe('walk_away')
-  })
-  it('walks straight away when there is no quality record to justify a premium', () => {
-    expect(turn(DIEGO(), { lastFreelancerPrice: 25000 }).action).toBe('walk_away')
+    expect(
+      turn(PRIYA(), { round: 2, lastFreelancerPrice: 28000, previousFreelancerPrice: 28000 }, true).action,
+    ).toBe('walk_away')
   })
   it('ends a premium freelancer negotiation without a deal when they will not move', () => {
     expect(turn(SAM(), { lastFreelancerPrice: 26000 }).action).toBe('ask_justification')
-    expect(turn(SAM(), { round: 2, lastFreelancerPrice: 26000 }, true).action).toBe('walk_away')
+    expect(
+      turn(SAM(), { round: 2, lastFreelancerPrice: 26000, previousFreelancerPrice: 26000 }, true).action,
+    ).toBe('walk_away')
+  })
+  it('keeps talking to a freelancer who comes down after being asked to justify', () => {
+    expect(
+      turn(PRIYA(), { round: 2, lastFreelancerPrice: 24000, previousFreelancerPrice: 28000 }, true).action,
+    ).toBe('counter')
+  })
+})
+
+describe('high opening asks are negotiated, not rejected on sight', () => {
+  // A newcomer on a Design task: $115 opening offer, private ceiling well below a $190 ask.
+  const newcomer = () => buildReputationView('design')
+  const designPlan = () => planPricing({ ...base, benchmark: 15000, openingOffer: 11500, reputation: newcomer() })
+  const designTurn = (over: Partial<NegotiationContext>) => {
+    const plan = designPlan()
+    const ctx = ctxFor(plan, { openingOffer: 11500, lastAgentOffer: 11500, ...over })
+    return enforceDecision(decideTurn({ plan, ctx, reputation: newcomer(), justificationAsked: false }), ctx)
+  }
+
+  it('counters a $190 first ask against a $115 opening offer', () => {
+    const d = designTurn({ lastFreelancerPrice: 19000 })
+    expect(d.action).toBe('counter')
+    if (d.action === 'counter') {
+      expect(d.price).toBeGreaterThan(11500)
+      expect(d.price).toBeLessThanOrEqual(designPlan().ceiling)
+    }
+  })
+  it('keeps negotiating while the freelancer is coming down', () => {
+    const d = designTurn({ round: 2, lastAgentOffer: 12000, lastFreelancerPrice: 17000, previousFreelancerPrice: 19000 })
+    expect(d.action).toBe('counter')
+  })
+  it('walks away when the freelancer does not move after a counteroffer', () => {
+    const d = designTurn({ round: 2, lastAgentOffer: 12000, lastFreelancerPrice: 19000, previousFreelancerPrice: 19000 })
+    expect(d.action).toBe('walk_away')
+  })
+  it('ends it in round one only when the ask is absurd', () => {
+    expect(designTurn({ lastFreelancerPrice: 30000 }).action).toBe('walk_away')
   })
 })
 
@@ -111,6 +148,7 @@ describe('invariants across many negotiations', () => {
             const ctx: NegotiationContext = {
               maxBudget, agentCeiling: plan.ceiling, openingOffer: opening,
               lastAgentOffer: last, lastFreelancerPrice: ask, round, maxRounds: 5,
+              previousFreelancerPrice: round > 1 ? ask : undefined,              
             }
             const raw = decideTurn({ plan, ctx, reputation, justificationAsked: asked })
             AgentDecisionSchema.parse(raw)

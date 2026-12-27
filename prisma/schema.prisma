@@ -248,3 +248,13 @@ model LlmUsage {
 
   @@id([day, provider])
 }
+
+// ───────── Abuse protection ─────────
+model RateLimit {
+  key       String
+  bucket    Int
+  count     Int      @default(1)
+  createdAt DateTime @default(now())
+
+  @@id([key, bucket])
+}

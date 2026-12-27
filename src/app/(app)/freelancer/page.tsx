@@ -1,21 +1,38 @@
 import Link from 'next/link'
 import { requireRole } from '@/server/authz'
 import { listPublicTasks } from '@/server/queries/marketplace'
+import { listMyNegotiations } from '@/server/queries/negotiations'
 import { formatUSD } from '@/domain/money'
+import { formatDateTime } from '@/lib/format'
+import { StatusBadge } from '@/components/StatusBadge'
 
 export default async function FreelancerHome() {
-  await requireRole('freelancer')
-  const listings = await listPublicTasks()
+  const user = await requireRole('freelancer')
+  const [listings, mine] = await Promise.all([listPublicTasks(), listMyNegotiations(user.id)])
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-3">
+    <div className="space-y-8">
+      {mine.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">My negotiations</h2>
+          {mine.map((n) => (
+            <Link key={n.id} href={`/freelancer/negotiations/${n.id}`}
+              className="flex items-center justify-between gap-3 rounded-xl border border-line bg-ink-900 p-4 transition hover:border-electric-soft">
+              <div>
+                <p className="font-medium">{n.task.title}</p>
+                <p className="text-xs text-mist">
+                  Updated {formatDateTime(n.updatedAt)}
+                  {n.currentOfferPrice != null && ` · last offer ${formatUSD(n.currentOfferPrice)} from ${n.currentOfferBy === 'agent' ? 'the agent' : 'you'}`}
+                </p>
+              </div>
+              <StatusBadge status={n.status} />
+            </Link>
+          ))}
+        </section>
+      )}
+
+      <section className="space-y-3">
         <h1 className="text-2xl font-semibold">Marketplace</h1>
-        <span className="rounded-full border border-mint/30 bg-mint/10 px-2.5 py-0.5 text-xs font-medium text-mint">
-          {listings.length} open
-        </span>
-      </div>
-      <div className="space-y-3">
         {listings.map((t) => (
           <Link key={t.id} href={`/freelancer/tasks/${t.id}`}
             className="block rounded-xl border border-line bg-ink-900 p-5 transition hover:border-electric-soft">
@@ -24,22 +41,13 @@ export default async function FreelancerHome() {
               <span className="text-lg font-semibold text-mint">{formatUSD(t.openingOffer)}</span>
             </div>
             <p className="mt-2 line-clamp-2 text-sm text-mist">{t.description}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-mist">
-              <span>Posted by {t.clientName} · Deadline {t.policy.deadlineDays} days</span>
-              {t.skills.map((s) => (
-                <span key={s} className="rounded-full border border-mint/20 bg-mint/10 px-2 py-0.5 text-mint">
-                  {s}
-                </span>
-              ))}
-            </div>
+            <p className="mt-3 text-xs text-mist">
+              Posted by {t.clientName} · Deadline {t.policy.deadlineDays} days · {t.skills.join(', ')}
+            </p>
           </Link>
         ))}
-        {listings.length === 0 && (
-          <div className="rounded-xl border border-dashed border-line bg-ink-900/50 p-6 text-center text-sm text-mist">
-            No open tasks right now.
-          </div>
-        )}
-      </div>
+        {listings.length === 0 && <p className="text-mist">No open tasks right now.</p>}
+      </section>
     </div>
   )
 }

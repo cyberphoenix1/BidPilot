@@ -43,3 +43,21 @@ describe('enforceDecision', () => {
     expect(() => enforceDecision(d, ctx)).toThrow()
   })
 })
+
+describe('first-round walk-away', () => {
+  const walk = { action: 'walk_away', message: 'Thanks anyway.', reasoning: 'x' } as const
+  const r1 = { ...ctx, round: 1, lastAgentOffer: 13000, lastFreelancerPrice: 19000 }
+
+  it('is blocked while the agent can still counter', () => {
+    expect(() => enforceDecision(walk, r1)).toThrow(/first round/)
+  })
+  it('is allowed when the ask is more than double the ceiling', () => {
+    expect(enforceDecision(walk, { ...r1, lastFreelancerPrice: 35000 })).toEqual(walk)
+  })
+  it('is allowed when the agent has no room left to move', () => {
+    expect(enforceDecision(walk, { ...r1, lastAgentOffer: 17000 })).toEqual(walk)
+  })
+  it('is allowed after round one', () => {
+    expect(enforceDecision(walk, { ...r1, round: 2 })).toEqual(walk)
+  })
+})

@@ -34,6 +34,8 @@ export interface NegotiationContext {
   openingOffer: number
   lastAgentOffer?: number
   lastFreelancerPrice?: number // the freelancer's current ask
+  /** The freelancer's ask before the current one. */
+  previousFreelancerPrice?: number
   round: number
   maxRounds: number
 }

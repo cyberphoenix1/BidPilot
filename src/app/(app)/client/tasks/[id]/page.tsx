@@ -72,7 +72,9 @@ export default async function ClientTaskPage({ params }: { params: Promise<{ id:
             <div className="space-y-2">
               {data.negotiations.map((n) => (
                 <div key={n.id} className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-sm">
-                  <span>{n.freelancer.user.name}</span>
+                  <Link href={`/client/negotiations/${n.id}`} className="font-medium text-electric-soft hover:underline">
+                    {n.freelancer.user.name}
+                  </Link>                  
                   <span className="flex items-center gap-3 text-mist">
                     {n.currentOfferPrice != null && <span>{n.currentOfferBy}: {formatUSD(n.currentOfferPrice)}</span>}
                     <span>round {n.round}</span>

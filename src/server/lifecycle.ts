@@ -34,7 +34,7 @@ async function settle(tx: Tx, c: LoadedContract) {
 
 // ───────── Agreement ─────────
 
-export async function agreeContract(contractId: string, freelancerId: string, price: number) {
+export async function agreeContract(contractId: string, freelancerId: string, price: number, after?: (tx: Tx) => Promise<void>) {
   const c = await db.contract.findUnique({
     where: { id: contractId },
     select: { state: true, task: { select: { id: true, clientId: true, maxBudget: true, policy: true } } },
@@ -70,6 +70,7 @@ export async function agreeContract(contractId: string, freelancerId: string, pr
         await log(t, k.task.id, 'selection', `Agreed at ${formatUSD(price)}. Funds reserved and acceptance terms locked (hash ${hash.slice(0, 12)}…).`)
       },
     })
+    await after?.(tx)
   }, TX_OPTIONS)
 }
 

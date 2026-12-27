@@ -6,11 +6,20 @@ import { AuthError } from 'next-auth'
 import { signIn, signOut } from '@/auth'
 import { db } from '@/server/db'
 import { isDemoMode } from '@/server/env'
+import { rateLimit, limitMessage, clientIp } from '@/server/rateLimit'
 
 export async function loginAction(_prev: string | undefined, formData: FormData) {
+  const email = String(formData.get('email') ?? '').trim().toLowerCase()
+
+  const [byIp, byEmail] = await Promise.all([
+    rateLimit('login-ip', await clientIp(), 20, 600),
+    rateLimit('login-email', email, 8, 600),
+  ])
+  if (!byIp.ok || !byEmail.ok) return limitMessage(byIp.ok ? byEmail : byIp)
+
   try {
     await signIn('credentials', {
-      email: String(formData.get('email') ?? ''),
+      email,
       password: String(formData.get('password') ?? ''),
       redirectTo: '/dashboard',
     })
@@ -30,6 +39,8 @@ const RegisterSchema = z.object({
 const AVATAR_COLORS = ['#3b82f6', '#34d399', '#f59e0b', '#a78bfa', '#f43f5e']
 
 export async function registerAction(_prev: string | undefined, formData: FormData) {
+  const rl = await rateLimit('register-ip', await clientIp(), 5, 3600)
+  if (!rl.ok) return limitMessage(rl)
   const parsed = RegisterSchema.safeParse({
     name: formData.get('name'),
     email: formData.get('email'),

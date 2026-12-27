@@ -13,6 +13,8 @@ function numbersInCents(text: string): number[] {
  * Caller falls back to the rules brain on rejection.
  */
 export function enforceDecision(d: AgentDecision, ctx: NegotiationContext): AgentDecision {
+  const hard = Math.min(ctx.agentCeiling, ctx.maxBudget)
+
   // 1. Hard money limits
   if (d.action === 'counter') {
     if (d.price > ctx.agentCeiling) {
@@ -40,6 +42,15 @@ export function enforceDecision(d: AgentDecision, ctx: NegotiationContext): Agen
   // 2. Don't let the round limit be exceeded by stalling
   if (ctx.round >= ctx.maxRounds && d.action === 'counter') {
     throw new GuardRejection('Round limit reached: must accept or walk away')
+  }
+
+  // 2b. No instant walk-aways: a freelancer gets at least one counteroffer, unless the ask is
+  //     absurd (more than double the ceiling) or the agent has no room left to move.
+  if (d.action === 'walk_away' && ctx.round <= 1 && ctx.lastFreelancerPrice !== undefined) {
+    const hasRoom = (ctx.lastAgentOffer ?? ctx.openingOffer) < hard
+    if (hasRoom && ctx.lastFreelancerPrice <= hard * 2) {
+      throw new GuardRejection('Walking away in the first round is not allowed unless the ask is more than double the ceiling')
+    }
   }
 
   // 3. Leak scan: private numbers must not appear in text the freelancer sees

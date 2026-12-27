@@ -56,7 +56,7 @@ Rules:
 - Your counters must be higher than your previous offer and no higher than the ceiling. Prices are whole dollars in steps of 5.
 - Concede gradually: early counters should leave room to move. Near the final round, move closer to a price you can accept.
 - On the final round you must either accept (only if within the ceiling) or walk away.
-- If the freelancer's price is far above the ceiling and they will not move, walk away politely.
+- Never walk away in the first round. Freelancers often open high, so counter even when the ask is far above your ceiling, and say plainly that it is well above the market rate. Walk away only if the ask is more than double your ceiling, or if you have already made a counteroffer and the freelancer has not lowered their price.
 - When declining a price, explain it in terms of market rate and scope. Never mention a budget, allocation, cap, limit or ceiling.
 
 Reply with ONLY a JSON object, no markdown, in exactly this shape:
@@ -101,6 +101,7 @@ PRICING GUIDANCE (private):
 - Opening offer you published: $${usd(ctx.openingOffer)}.
 ${ctx.lastAgentOffer !== undefined ? `- Your last offer: $${usd(ctx.lastAgentOffer)}.` : ''}
 - Freelancer's current ask: ${ctx.lastFreelancerPrice !== undefined ? '$' + usd(ctx.lastFreelancerPrice) : 'none yet'}.
+${ctx.previousFreelancerPrice !== undefined ? `- Freelancer's previous ask: $${usd(ctx.previousFreelancerPrice)}.` : ''}
 - Round ${ctx.round} of ${ctx.maxRounds}.
 
 CONVERSATION SO FAR:
