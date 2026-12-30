@@ -1,12 +1,12 @@
 import 'server-only'
 import { db } from '@/server/db'
 import { isDemoMode } from '@/server/env'
-import { runEvent, TX_OPTIONS, type LoadedContract } from '@/server/contracts'
+import { runEvent, ConcurrencyError, TX_OPTIONS, type LoadedContract } from '@/server/contracts'
 import { ledgerEscrow, type Tx } from '@/server/escrow/ledger'
 import { authorizeSpend } from '@/server/governed'
 import { planReserve, planSettlement, planPartialRelease, planRefundAll } from '@/domain/escrow'
 import { hashPolicy } from '@/domain/hash'
-import { nextState } from '@/domain/stateMachine'
+import { nextState, InvalidTransition } from '@/domain/stateMachine'
 import { buildReport, EvaluationError, type Finding } from '@/domain/evaluation'
 import { simulatedFindings } from '@/domain/simulatedEvaluator'
 import { SubmissionInputSchema } from '@/domain/submission'
@@ -15,6 +15,7 @@ import {
 } from '@/domain/dispute'
 import { formatUSD } from '@/domain/money'
 import type { ContractualPolicy, ContractState } from '@/domain/types'
+import { recordJobOutcome } from '@/server/reputationRecord'
 
 const log = (tx: Tx, taskId: string, type: string, text: string) =>
   tx.agentLog.create({ data: { taskId, type, text, brain: 'rules' } })
@@ -158,11 +159,29 @@ export async function evaluateSubmission(contractId: string, opts: { manualFindi
 
 // ───────── Client review ─────────
 
-export const approve = (id: string) =>
-  db.$transaction((tx) => runEvent(tx, id, 'APPROVE', { effect: (t, k) => settle(t, k) }), TX_OPTIONS)
+export const approve = (id: string, rating?: number) =>
+  db.$transaction(
+    (tx) =>
+      runEvent(tx, id, 'APPROVE', {
+        effect: async (t, k) => {
+          await settle(t, k)
+          await recordJobOutcome(t, id, { type: 'success', rating })
+        },
+      }),
+    TX_OPTIONS,
+  )
 
 export const autoRelease = (id: string) =>
-  db.$transaction((tx) => runEvent(tx, id, 'AUTO_RELEASE', { effect: (t, k) => settle(t, k) }), TX_OPTIONS)
+  db.$transaction(
+    (tx) =>
+      runEvent(tx, id, 'AUTO_RELEASE', {
+        effect: async (t, k) => {
+          await settle(t, k)
+          await recordJobOutcome(t, id, { type: 'success' })
+        },
+      }),
+    TX_OPTIONS,
+  )
 
 export const requestRevision = (id: string) =>
   db.$transaction(
@@ -182,10 +201,33 @@ export const abandon = (id: string) =>
           const summary = await ledgerEscrow.summary(t, k.id)
           await ledgerEscrow.append(t, scope(k), planRefundAll(summary, 'Freelancer abandoned the work: full refund (simulated)'))
           await log(t, k.task.id, 'monitoring', 'Freelancer abandoned the work. Everything refunded. No commission earned.')
+          await recordJobOutcome(t, id, { type: 'abandoned' })
         },
       }),
     TX_OPTIONS,
   )
+
+/** Called by the cron job, and lazily when a contract page is opened. Safe to call repeatedly. */
+export async function releaseIfDue(contractId: string) {
+  const c = await db.contract.findUnique({ where: { id: contractId }, select: { state: true, reviewDeadline: true } })
+  if (c?.state !== 'in-review' || !c.reviewDeadline || c.reviewDeadline.getTime() > Date.now()) return
+  try {
+    await autoRelease(contractId)
+  } catch (e) {
+    // Someone else (the client, or a parallel run) got there first. That is fine.
+    if (!(e instanceof InvalidTransition || e instanceof ConcurrencyError)) throw e
+  }
+}
+
+export async function releaseDueContracts(): Promise<number> {
+  const due = await db.contract.findMany({
+    where: { state: 'in-review', reviewDeadline: { lt: new Date() } },
+    select: { id: true },
+    take: 50,
+  })
+  for (const c of due) await releaseIfDue(c.id)
+  return due.length
+}
 
 // ───────── Disputes ─────────
 
@@ -257,12 +299,15 @@ export async function resolveDispute(contractId: string, decision: DecisionInput
 
           if (decision.ruling === 'release') {
             await settle(t, k) // the agreement was met: a successful settlement
+            await recordJobOutcome(t, contractId, { type: 'dispute-release' })
           } else if (decision.ruling === 'split') {
             await ledgerEscrow.append(t, scope(k), planPartialRelease(summary, decision.shareBps!))
             await log(t, k.task.id, 'settlement', `Dispute resolved with a split: the freelancer receives ${(decision.shareBps! / 100).toFixed(2)}% of the reserved amount. No commission on a partial outcome.`)
+            await recordJobOutcome(t, contractId, { type: 'dispute-split', shareBps: decision.shareBps! })
           } else {
             await ledgerEscrow.append(t, scope(k), planRefundAll(summary, "Dispute resolved in the client's favour: full refund (simulated)"))
             await log(t, k.task.id, 'settlement', 'Dispute resolved with a full refund. No commission on rejected work.')
+            await recordJobOutcome(t, contractId, { type: 'dispute-refund' })
           }
 
           await t.dispute.update({

@@ -15,9 +15,10 @@ const OUTCOME: Record<string, string> = {
   revision: 'Needed a revision',
   'disputed-upheld': "Client's dispute upheld",
   'disputed-rejected': 'Dispute rejected',
+  abandoned: 'Abandoned the work',
 }
 const label = (c: string) => CATEGORY_LABELS[c as TaskCategory] ?? c
-const signed = (n: number | null) => (n === null ? 'None' : `${n > 0 ? '+' : ''}${n}%`)
+const signed = (n: number | null) => (n === null ? 'None' : (n > 0 ? '+' : '') + n + '%')
 
 export default async function FreelancerProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser()
@@ -106,7 +107,9 @@ export default async function FreelancerProfilePage({ params }: { params: Promis
               </div>
               <div className="rounded-xl border border-line bg-ink-900 p-4">
                 <p className="text-xs text-mist">Average client rating</p>
-                <p className="text-xl font-semibold">{summary.avgRating} / 5</p>
+                <p className="text-xl font-semibold">
+                  {summary.avgRating !== null ? summary.avgRating + ' / 5' : 'Not rated yet'}
+                </p>
               </div>
             </div>
             <p className="text-xs text-mist">
@@ -133,8 +136,8 @@ export default async function FreelancerProfilePage({ params }: { params: Promis
                         <td className="p-3 text-right">{formatUSD(j.finalPrice)} <span className="text-xs text-mist">({signed(vs)})</span></td>
                         <td className="p-3 text-right text-mist">{formatUSD(j.marketBenchmark)}</td>
                         <td className="p-3">{OUTCOME[j.outcome] ?? j.outcome}</td>
-                        <td className={`p-3 ${j.onTime ? 'text-mint' : 'text-amber'}`}>{j.onTime ? 'Yes' : 'Late'}</td>
-                        <td className="p-3">{j.clientRating}</td>
+                        <td className={'p-3 ' + (j.onTime ? 'text-mint' : 'text-amber')}>{j.onTime ? 'Yes' : 'Late'}</td>
+                        <td className="p-3">{j.clientRating ?? '–'}</td>
                       </tr>
                     )
                   })}

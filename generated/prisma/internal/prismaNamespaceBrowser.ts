@@ -65,7 +65,8 @@ export const ModelName = {
   DisputeEvidence: 'DisputeEvidence',
   LedgerEntry: 'LedgerEntry',
   AgentLog: 'AgentLog',
-  LlmUsage: 'LlmUsage'
+  LlmUsage: 'LlmUsage',
+  RateLimit: 'RateLimit'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -302,6 +303,16 @@ export const LlmUsageScalarFieldEnum = {
 } as const
 
 export type LlmUsageScalarFieldEnum = (typeof LlmUsageScalarFieldEnum)[keyof typeof LlmUsageScalarFieldEnum]
+
+
+export const RateLimitScalarFieldEnum = {
+  key: 'key',
+  bucket: 'bucket',
+  count: 'count',
+  createdAt: 'createdAt'
+} as const
+
+export type RateLimitScalarFieldEnum = (typeof RateLimitScalarFieldEnum)[keyof typeof RateLimitScalarFieldEnum]
 
 
 export const SortOrder = {

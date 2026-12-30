@@ -43,7 +43,10 @@ export default async function FreelancerNegotiationPage({ params }: { params: Pr
             <div><dt className="inline">Locked at: </dt><dd className="inline text-snow">{v.agreement.lockedAt ? formatDateTime(v.agreement.lockedAt) : '—'}</dd></div>
             <div><dt className="inline">Terms hash (SHA-256): </dt><dd className="inline break-all font-mono text-snow">{v.agreement.hash}</dd></div>
           </dl>
-          <p className="text-sm text-mist">Starting work and delivery arrive in the next part of the build.</p>
+          <Link href={`/freelancer/contracts/${v.agreement.contractId}`}
+            className="inline-block rounded-md bg-electric px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+            Open the contract workspace
+          </Link>
         </div>
       )}
       {!v.agreement && ENDED[v.status] && (

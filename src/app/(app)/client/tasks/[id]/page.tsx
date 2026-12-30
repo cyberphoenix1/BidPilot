@@ -12,6 +12,7 @@ import { StatusTimeline } from '@/components/StatusTimeline'
 import { TaskTerms } from '@/components/TaskTerms'
 import { DeleteTaskButton } from '@/components/DeleteTaskButton'
 import { DeleteCancelledButton } from '@/components/DeleteCancelledButton'
+import { ClientDelivery } from '@/components/ClientDelivery'
 
 const card = 'rounded-xl border border-line bg-ink-900 p-5'
 
@@ -87,6 +88,8 @@ export default async function ClientTaskPage({ params }: { params: Promise<{ id:
         </div>
       </section>
 
+      <ClientDelivery taskId={data.id} clientId={user.id} />
+      
       <section className="space-y-3">
         <h2 className="text-lg font-medium">Private budget and escrow</h2>
         <div className={`${card} border-amber/30`}>

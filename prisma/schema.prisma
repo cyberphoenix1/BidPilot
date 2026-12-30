@@ -69,7 +69,7 @@ model HistoricalJob {
   marketBenchmark Int
   outcome         String            // 'accepted' | 'revision' | 'disputed-upheld' | 'disputed-rejected'
   onTime          Boolean
-  clientRating    Float
+  clientRating    Float?
   completedAt     DateTime
 
   @@index([freelancerId, completedAt])

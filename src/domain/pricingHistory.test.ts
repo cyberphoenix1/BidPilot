@@ -21,4 +21,9 @@ describe('summarizeHistory', () => {
     const s = summarizeHistory([job(), job({ onTime: false, clientRating: 3, outcome: 'disputed-upheld' })])
     expect(s).toMatchObject({ onTimeRate: 50, avgRating: 4, clientDisputesUpheld: 1 })
   })
+  it('ignores jobs the client did not rate', () => {
+    const s = summarizeHistory([job({ clientRating: null }), job({ clientRating: 4 })])
+    expect(s.avgRating).toBe(4)
+    expect(summarizeHistory([job({ clientRating: null })]).avgRating).toBeNull()
+  })  
 })

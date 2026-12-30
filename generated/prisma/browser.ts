@@ -92,3 +92,8 @@ export type AgentLog = Prisma.AgentLogModel
  * 
  */
 export type LlmUsage = Prisma.LlmUsageModel
+/**
+ * Model RateLimit
+ * 
+ */
+export type RateLimit = Prisma.RateLimitModel

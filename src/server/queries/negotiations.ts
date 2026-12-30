@@ -56,7 +56,7 @@ export async function getFreelancerNegotiationView(id: string, userId: string) {
       task: {
         select: {
           id: true, title: true,
-          contract: { select: { state: true, freelancerId: true, agreedPrice: true, policyHash: true, policyLockedAt: true } },
+          contract: { select: { id: true, state: true, freelancerId: true, agreedPrice: true, policyHash: true, policyLockedAt: true } },
         },
       },
       messages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: MESSAGE_SELECT },
@@ -73,7 +73,7 @@ export async function getFreelancerNegotiationView(id: string, userId: string) {
     taskTitle: n.task.title,
     messages: toChat(n.messages),
     ...derive(n.messages, n.status),
-    agreement: won && c ? { state: c.state, price: c.agreedPrice, hash: c.policyHash, lockedAt: c.policyLockedAt } : null,
+    agreement: won && c ? { contractId: c.id, state: c.state, price: c.agreedPrice, hash: c.policyHash, lockedAt: c.policyLockedAt } : null,
   }
 }
 

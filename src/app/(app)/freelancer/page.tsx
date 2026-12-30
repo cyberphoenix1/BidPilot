@@ -2,16 +2,37 @@ import Link from 'next/link'
 import { requireRole } from '@/server/authz'
 import { listPublicTasks } from '@/server/queries/marketplace'
 import { listMyNegotiations } from '@/server/queries/negotiations'
+import { listMyContracts } from '@/server/queries/delivery'
 import { formatUSD } from '@/domain/money'
 import { formatDateTime } from '@/lib/format'
 import { StatusBadge } from '@/components/StatusBadge'
 
 export default async function FreelancerHome() {
   const user = await requireRole('freelancer')
-  const [listings, mine] = await Promise.all([listPublicTasks(), listMyNegotiations(user.id)])
+  const [listings, mine, contracts] = await Promise.all([
+    listPublicTasks(),
+    listMyNegotiations(user.id),
+    listMyContracts(user.id),
+  ])
 
   return (
     <div className="space-y-8">
+      {contracts.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">My contracts</h2>
+          {contracts.map((c) => (
+            <Link key={c.id} href={`/freelancer/contracts/${c.id}`}
+              className="flex items-center justify-between gap-3 rounded-xl border border-line bg-ink-900 p-4 transition hover:border-electric-soft">
+              <div>
+                <p className="font-medium">{c.task.title}</p>
+                <p className="text-xs text-mist">Agreed at {c.agreedPrice != null ? formatUSD(c.agreedPrice) : 'None'}</p>
+              </div>
+              <StatusBadge status={c.state} />
+            </Link>
+          ))}
+        </section>
+      )}
+
       {mine.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-lg font-medium">My negotiations</h2>

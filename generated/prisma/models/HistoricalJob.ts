@@ -237,7 +237,7 @@ export type HistoricalJobGroupByOutputType = {
   marketBenchmark: number
   outcome: string
   onTime: boolean
-  clientRating: number
+  clientRating: number | null
   completedAt: Date
   _count: HistoricalJobCountAggregateOutputType | null
   _avg: HistoricalJobAvgAggregateOutputType | null
@@ -274,7 +274,7 @@ export type HistoricalJobWhereInput = {
   marketBenchmark?: Prisma.IntFilter<"HistoricalJob"> | number
   outcome?: Prisma.StringFilter<"HistoricalJob"> | string
   onTime?: Prisma.BoolFilter<"HistoricalJob"> | boolean
-  clientRating?: Prisma.FloatFilter<"HistoricalJob"> | number
+  clientRating?: Prisma.FloatNullableFilter<"HistoricalJob"> | number | null
   completedAt?: Prisma.DateTimeFilter<"HistoricalJob"> | Date | string
   freelancer?: Prisma.XOR<Prisma.FreelancerProfileScalarRelationFilter, Prisma.FreelancerProfileWhereInput>
 }
@@ -289,7 +289,7 @@ export type HistoricalJobOrderByWithRelationInput = {
   marketBenchmark?: Prisma.SortOrder
   outcome?: Prisma.SortOrder
   onTime?: Prisma.SortOrder
-  clientRating?: Prisma.SortOrder
+  clientRating?: Prisma.SortOrderInput | Prisma.SortOrder
   completedAt?: Prisma.SortOrder
   freelancer?: Prisma.FreelancerProfileOrderByWithRelationInput
 }
@@ -307,7 +307,7 @@ export type HistoricalJobWhereUniqueInput = Prisma.AtLeast<{
   marketBenchmark?: Prisma.IntFilter<"HistoricalJob"> | number
   outcome?: Prisma.StringFilter<"HistoricalJob"> | string
   onTime?: Prisma.BoolFilter<"HistoricalJob"> | boolean
-  clientRating?: Prisma.FloatFilter<"HistoricalJob"> | number
+  clientRating?: Prisma.FloatNullableFilter<"HistoricalJob"> | number | null
   completedAt?: Prisma.DateTimeFilter<"HistoricalJob"> | Date | string
   freelancer?: Prisma.XOR<Prisma.FreelancerProfileScalarRelationFilter, Prisma.FreelancerProfileWhereInput>
 }, "id">
@@ -322,7 +322,7 @@ export type HistoricalJobOrderByWithAggregationInput = {
   marketBenchmark?: Prisma.SortOrder
   outcome?: Prisma.SortOrder
   onTime?: Prisma.SortOrder
-  clientRating?: Prisma.SortOrder
+  clientRating?: Prisma.SortOrderInput | Prisma.SortOrder
   completedAt?: Prisma.SortOrder
   _count?: Prisma.HistoricalJobCountOrderByAggregateInput
   _avg?: Prisma.HistoricalJobAvgOrderByAggregateInput
@@ -344,7 +344,7 @@ export type HistoricalJobScalarWhereWithAggregatesInput = {
   marketBenchmark?: Prisma.IntWithAggregatesFilter<"HistoricalJob"> | number
   outcome?: Prisma.StringWithAggregatesFilter<"HistoricalJob"> | string
   onTime?: Prisma.BoolWithAggregatesFilter<"HistoricalJob"> | boolean
-  clientRating?: Prisma.FloatWithAggregatesFilter<"HistoricalJob"> | number
+  clientRating?: Prisma.FloatNullableWithAggregatesFilter<"HistoricalJob"> | number | null
   completedAt?: Prisma.DateTimeWithAggregatesFilter<"HistoricalJob"> | Date | string
 }
 
@@ -357,7 +357,7 @@ export type HistoricalJobCreateInput = {
   marketBenchmark: number
   outcome: string
   onTime: boolean
-  clientRating: number
+  clientRating?: number | null
   completedAt: Date | string
   freelancer: Prisma.FreelancerProfileCreateNestedOneWithoutHistoryInput
 }
@@ -372,7 +372,7 @@ export type HistoricalJobUncheckedCreateInput = {
   marketBenchmark: number
   outcome: string
   onTime: boolean
-  clientRating: number
+  clientRating?: number | null
   completedAt: Date | string
 }
 
@@ -385,7 +385,7 @@ export type HistoricalJobUpdateInput = {
   marketBenchmark?: Prisma.IntFieldUpdateOperationsInput | number
   outcome?: Prisma.StringFieldUpdateOperationsInput | string
   onTime?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  clientRating?: Prisma.FloatFieldUpdateOperationsInput | number
+  clientRating?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   completedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   freelancer?: Prisma.FreelancerProfileUpdateOneRequiredWithoutHistoryNestedInput
 }
@@ -400,7 +400,7 @@ export type HistoricalJobUncheckedUpdateInput = {
   marketBenchmark?: Prisma.IntFieldUpdateOperationsInput | number
   outcome?: Prisma.StringFieldUpdateOperationsInput | string
   onTime?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  clientRating?: Prisma.FloatFieldUpdateOperationsInput | number
+  clientRating?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   completedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -414,7 +414,7 @@ export type HistoricalJobCreateManyInput = {
   marketBenchmark: number
   outcome: string
   onTime: boolean
-  clientRating: number
+  clientRating?: number | null
   completedAt: Date | string
 }
 
@@ -427,7 +427,7 @@ export type HistoricalJobUpdateManyMutationInput = {
   marketBenchmark?: Prisma.IntFieldUpdateOperationsInput | number
   outcome?: Prisma.StringFieldUpdateOperationsInput | string
   onTime?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  clientRating?: Prisma.FloatFieldUpdateOperationsInput | number
+  clientRating?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   completedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -441,7 +441,7 @@ export type HistoricalJobUncheckedUpdateManyInput = {
   marketBenchmark?: Prisma.IntFieldUpdateOperationsInput | number
   outcome?: Prisma.StringFieldUpdateOperationsInput | string
   onTime?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  clientRating?: Prisma.FloatFieldUpdateOperationsInput | number
+  clientRating?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   completedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -553,14 +553,6 @@ export type HistoricalJobUncheckedUpdateManyWithoutFreelancerNestedInput = {
   deleteMany?: Prisma.HistoricalJobScalarWhereInput | Prisma.HistoricalJobScalarWhereInput[]
 }
 
-export type FloatFieldUpdateOperationsInput = {
-  set?: number
-  increment?: number
-  decrement?: number
-  multiply?: number
-  divide?: number
-}
-
 export type HistoricalJobCreateWithoutFreelancerInput = {
   id?: string
   title: string
@@ -570,7 +562,7 @@ export type HistoricalJobCreateWithoutFreelancerInput = {
   marketBenchmark: number
   outcome: string
   onTime: boolean
-  clientRating: number
+  clientRating?: number | null
   completedAt: Date | string
 }
 
@@ -583,7 +575,7 @@ export type HistoricalJobUncheckedCreateWithoutFreelancerInput = {
   marketBenchmark: number
   outcome: string
   onTime: boolean
-  clientRating: number
+  clientRating?: number | null
   completedAt: Date | string
 }
 
@@ -626,7 +618,7 @@ export type HistoricalJobScalarWhereInput = {
   marketBenchmark?: Prisma.IntFilter<"HistoricalJob"> | number
   outcome?: Prisma.StringFilter<"HistoricalJob"> | string
   onTime?: Prisma.BoolFilter<"HistoricalJob"> | boolean
-  clientRating?: Prisma.FloatFilter<"HistoricalJob"> | number
+  clientRating?: Prisma.FloatNullableFilter<"HistoricalJob"> | number | null
   completedAt?: Prisma.DateTimeFilter<"HistoricalJob"> | Date | string
 }
 
@@ -639,7 +631,7 @@ export type HistoricalJobCreateManyFreelancerInput = {
   marketBenchmark: number
   outcome: string
   onTime: boolean
-  clientRating: number
+  clientRating?: number | null
   completedAt: Date | string
 }
 
@@ -652,7 +644,7 @@ export type HistoricalJobUpdateWithoutFreelancerInput = {
   marketBenchmark?: Prisma.IntFieldUpdateOperationsInput | number
   outcome?: Prisma.StringFieldUpdateOperationsInput | string
   onTime?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  clientRating?: Prisma.FloatFieldUpdateOperationsInput | number
+  clientRating?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   completedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -665,7 +657,7 @@ export type HistoricalJobUncheckedUpdateWithoutFreelancerInput = {
   marketBenchmark?: Prisma.IntFieldUpdateOperationsInput | number
   outcome?: Prisma.StringFieldUpdateOperationsInput | string
   onTime?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  clientRating?: Prisma.FloatFieldUpdateOperationsInput | number
+  clientRating?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   completedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -678,7 +670,7 @@ export type HistoricalJobUncheckedUpdateManyWithoutFreelancerInput = {
   marketBenchmark?: Prisma.IntFieldUpdateOperationsInput | number
   outcome?: Prisma.StringFieldUpdateOperationsInput | string
   onTime?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  clientRating?: Prisma.FloatFieldUpdateOperationsInput | number
+  clientRating?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   completedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -769,7 +761,7 @@ export type $HistoricalJobPayload<ExtArgs extends runtime.Types.Extensions.Inter
     marketBenchmark: number
     outcome: string
     onTime: boolean
-    clientRating: number
+    clientRating: number | null
     completedAt: Date
   }, ExtArgs["result"]["historicalJob"]>
   composites: {}
