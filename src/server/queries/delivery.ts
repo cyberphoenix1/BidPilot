@@ -17,13 +17,13 @@ type ReportRow = {
   id: string; summary: string; recommendation: string; results: unknown
   policyHash: string; generatedAt: Date; submission: { revision: number }
 }
-const REPORT_SELECT = {
+export const REPORT_SELECT = {
   id: true, summary: true, recommendation: true, results: true, policyHash: true, generatedAt: true,
   submission: { select: { revision: true } },
 } as const
-const SUBMISSION_SELECT = { url: true, note: true, revision: true, submittedAt: true } as const
+export const SUBMISSION_SELECT = { url: true, note: true, revision: true, submittedAt: true } as const
 
-const toReport = (r: ReportRow | undefined): ReportView | null =>
+export const toReport = (r: ReportRow | undefined): ReportView | null =>
   r ? { id: r.id, summary: r.summary, recommendation: r.recommendation, results: r.results as unknown as RequirementResult[],
         policyHash: r.policyHash, generatedAt: r.generatedAt, revision: r.submission.revision } : null
 

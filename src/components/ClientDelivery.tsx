@@ -33,6 +33,13 @@ export async function ClientDelivery({ taskId, clientId }: { taskId: string; cli
           {v.price != null && <span className="text-mist"> · agreed at {formatUSD(v.price)}</span>}
         </p>
         <p className="text-mist">{STATUS[v.state] ?? v.state}</p>
+        {v.dispute && (
+          <p>
+            <Link href={`/disputes/${v.contractId}`} className="text-electric-soft hover:underline">
+              {v.dispute.status === 'open' ? 'Open the dispute and add evidence' : 'View the dispute and decision'}
+            </Link>
+          </p>
+        )}        
         <p className="text-xs text-mist">Revisions used: {v.revisionsUsed} of {v.allowedRevisions}</p>
         {v.submission && (
           <div className="rounded-lg border border-line p-3">

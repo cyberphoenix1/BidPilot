@@ -41,6 +41,11 @@ export default async function FreelancerContractPage({ params }: { params: Promi
       </div>
 
       <p className="rounded-xl border border-line bg-ink-900 p-4 text-sm">{STATUS[v.state] ?? v.state}</p>
+      {v.disputeStatus && (
+        <Link href={`/disputes/${v.id}`} className="inline-block text-sm text-electric-soft hover:underline">
+          {v.disputeStatus === 'open' ? 'Open the dispute and add your evidence' : 'View the dispute and decision'}
+        </Link>
+      )}      
 
       <div className="grid grid-cols-2 gap-4">
         <div className="rounded-xl border border-line bg-ink-900 p-4">

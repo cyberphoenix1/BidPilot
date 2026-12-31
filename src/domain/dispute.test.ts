@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  classifyProvisional, assertCitedInPolicy, validateDecision, suggestRuling, DisputeError,
+  classifyProvisional, assertCitedInPolicy, validateDecision, suggestRuling, DisputeError, clientClaimFromEvidence, CHANGE_REQUEST_NOTE, DecisionSchema,
   type DecisionInput,
 } from './dispute'
 import { policy } from './evaluation.test'
@@ -88,5 +88,31 @@ describe('suggestRuling', () => {
   it('suggests a refund when nothing was met and a mandatory item failed', () => {
     const none = results.map((r) => ({ ...r, passed: false }))
     expect(suggestRuling('contractual-failure', none, policy).ruling).toBe('refund')
+  })
+})
+
+describe('clientClaimFromEvidence', () => {
+  it('collects what the client cited and whether it was a change request', () => {
+    const evidence = [
+      { by: 'client', text: 'It is slow', requirementId: null },
+      { by: 'client', text: 'Client says requirement r2 was not met.', requirementId: 'r2' },
+      { by: 'client', text: CHANGE_REQUEST_NOTE, requirementId: null },
+      { by: 'freelancer', text: 'r1 is fine', requirementId: 'r1' },
+    ]
+    expect(clientClaimFromEvidence(evidence)).toEqual({ citedRequirementIds: ['r2'], wantsSomethingNew: true })
+  })
+  it('handles no evidence', () => {
+    expect(clientClaimFromEvidence([])).toEqual({ citedRequirementIds: [], wantsSomethingNew: false })
+  })
+})
+
+describe('DecisionSchema', () => {
+  const ok = { classification: 'contractual-failure', ruling: 'split', shareBps: 4000, confirmedFailedRequirementIds: ['r2'], reasoning: 'x' }
+  it('accepts a well-formed decision', () => {
+    expect(DecisionSchema.safeParse(ok).success).toBe(true)
+  })
+  it('rejects unknown classifications and rulings', () => {
+    expect(DecisionSchema.safeParse({ ...ok, classification: 'whatever' }).success).toBe(false)
+    expect(DecisionSchema.safeParse({ ...ok, ruling: 'keep-everything' }).success).toBe(false)
   })
 })
